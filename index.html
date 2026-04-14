@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ascend Timer</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      background: #fff;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ── */
+    header {
+      padding: 20px 28px;
+    }
+
+    .logo {
+      height: 72px;
+      width: auto;
+      display: block;
+    }
+
+    /* ── Main content ── */
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 40px;
+      padding: 20px;
+    }
+
+    /* ── Digital display ── */
+    .display {
+      font-size: clamp(96px, 20vw, 180px);
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #1a1a1a;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      transition: color 0.3s;
+    }
+
+    .display.done {
+      color: #BD1F2E;
+      animation: pulse 0.8s ease-in-out infinite alternate;
+    }
+
+    @keyframes pulse {
+      from { opacity: 1; }
+      to   { opacity: 0.55; }
+    }
+
+    /* ── Time inputs ── */
+    .inputs {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .inputs label {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #888;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .inputs input {
+      width: 88px;
+      padding: 10px 12px;
+      font-size: 22px;
+      font-weight: 600;
+      text-align: center;
+      border: 2px solid #e0e0e0;
+      border-radius: 8px;
+      outline: none;
+      color: #1a1a1a;
+      transition: border-color 0.2s;
+    }
+
+    .inputs input:focus {
+      border-color: #BD1F2E;
+    }
+
+    .inputs input:disabled {
+      background: #f7f7f7;
+      color: #aaa;
+      cursor: not-allowed;
+    }
+
+    .colon-sep {
+      font-size: 28px;
+      font-weight: 700;
+      color: #ccc;
+      margin-top: 18px;
+    }
+
+    /* ── Buttons ── */
+    .controls {
+      display: flex;
+      gap: 16px;
+    }
+
+    button {
+      padding: 14px 40px;
+      font-size: 17px;
+      font-weight: 700;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      letter-spacing: 0.04em;
+      transition: background 0.18s, transform 0.1s, opacity 0.18s;
+    }
+
+    button:active { transform: scale(0.97); }
+
+    .btn-primary {
+      background: #BD1F2E;
+      color: #fff;
+      min-width: 140px;
+    }
+
+    .btn-primary:hover { background: #a01827; }
+    .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-secondary {
+      background: #f0f0f0;
+      color: #333;
+    }
+
+    .btn-secondary:hover { background: #e0e0e0; }
+
+    /* ── Done banner ── */
+    .banner {
+      font-size: 26px;
+      font-weight: 700;
+      color: #BD1F2E;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      opacity: 0;
+      transition: opacity 0.4s;
+      height: 36px;
+    }
+
+    .banner.visible { opacity: 1; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <img src="images/logo.png" alt="Ascend Academy" class="logo" />
+  </header>
+
+  <main>
+    <div class="display" id="display">00:00</div>
+
+    <div class="inputs">
+      <label>
+        Minutes
+        <input type="number" id="minInput" min="0" max="99" value="0" />
+      </label>
+      <span class="colon-sep">:</span>
+      <label>
+        Seconds
+        <input type="number" id="secInput" min="0" max="59" value="0" />
+      </label>
+    </div>
+
+    <div class="banner" id="banner">Time's Up!</div>
+
+    <div class="controls">
+      <button class="btn-primary" id="startBtn" onclick="handleStart()">Start</button>
+      <button class="btn-secondary" id="resetBtn" onclick="handleReset()">Reset</button>
+    </div>
+  </main>
+
+  <script>
+    let totalSeconds = 0;
+    let remaining   = 0;
+    let intervalId  = null;
+    let running     = false;
+
+    const display  = document.getElementById('display');
+    const banner   = document.getElementById('banner');
+    const startBtn = document.getElementById('startBtn');
+    const minInput = document.getElementById('minInput');
+    const secInput = document.getElementById('secInput');
+
+    function pad(n) { return String(n).padStart(2, '0'); }
+
+    function updateDisplay(secs) {
+      const m = Math.floor(secs / 60);
+      const s = secs % 60;
+      display.textContent = pad(m) + ':' + pad(s);
+    }
+
+    function lockInputs(locked) {
+      minInput.disabled = locked;
+      secInput.disabled = locked;
+    }
+
+    function readInputs() {
+      const m = Math.max(0, parseInt(minInput.value) || 0);
+      const s = Math.max(0, Math.min(59, parseInt(secInput.value) || 0));
+      return m * 60 + s;
+    }
+
+    function handleStart() {
+      if (!running) {
+        // First start or resume
+        if (remaining === 0 && intervalId === null) {
+          // Fresh start — read inputs
+          totalSeconds = readInputs();
+          remaining = totalSeconds;
+          if (remaining === 0) return; // nothing to count
+        }
+        lockInputs(true);
+        banner.classList.remove('visible');
+        display.classList.remove('done');
+        running = true;
+        startBtn.textContent = 'Pause';
+        intervalId = setInterval(tick, 1000);
+      } else {
+        // Pause
+        clearInterval(intervalId);
+        intervalId = null;
+        running = false;
+        startBtn.textContent = 'Resume';
+      }
+    }
+
+    function tick() {
+      remaining--;
+      updateDisplay(remaining);
+      if (remaining <= 0) {
+        clearInterval(intervalId);
+        intervalId = null;
+        running = false;
+        display.classList.add('done');
+        banner.classList.add('visible');
+        startBtn.textContent = 'Start';
+        startBtn.disabled = true;
+        lockInputs(false);
+        playBeep();
+      }
+    }
+
+    function handleReset() {
+      clearInterval(intervalId);
+      intervalId = null;
+      running = false;
+      remaining = 0;
+      display.classList.remove('done');
+      banner.classList.remove('visible');
+      startBtn.textContent = 'Start';
+      startBtn.disabled = false;
+      lockInputs(false);
+      minInput.value = 0;
+      secInput.value = 0;
+      updateDisplay(0);
+    }
+
+    function playBeep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const beeps = [0, 0.35, 0.7];
+        beeps.forEach(offset => {
+          const osc  = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.type = 'sine';
+          osc.frequency.value = 880;
+          gain.gain.setValueAtTime(0.6, ctx.currentTime + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.28);
+          osc.start(ctx.currentTime + offset);
+          osc.stop(ctx.currentTime + offset + 0.3);
+        });
+      } catch(e) { /* audio not supported */ }
+    }
+
+    // Keep display in sync as user types
+    minInput.addEventListener('input', () => { if (!running && remaining === 0) updateDisplay(readInputs()); });
+    secInput.addEventListener('input', () => { if (!running && remaining === 0) updateDisplay(readInputs()); });
+
+    updateDisplay(0);
+  </script>
+
+</body>
+</html>
